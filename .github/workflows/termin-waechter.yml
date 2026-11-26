@@ -2,24 +2,30 @@ name: Termin-Waechter
 
 on:
   schedule:
-    # alle 10 Minuten, ca. 6-21 Uhr Berliner Zeit (Zeiten in UTC)
-    - cron: "*/10 5-19 * * *"
+    # Jede Stunde ein Startversuch. Ein Lauf prueft selbst ca. 5,5 Stunden lang
+    # alle 5 Minuten. Daher reicht es, wenn GitHub nur ab und zu startet.
+    - cron: "17 * * * *"
   workflow_dispatch: {}
+
+# Immer nur ein Lauf gleichzeitig; der naechste wartet, bis der vorige fertig ist.
+concurrency:
+  group: termin-waechter
+  cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - uses: actions/checkout@v5
       - name: Test-Nachricht (nur bei manuellem Start)
         if: github.event_name == 'workflow_dispatch'
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python check_termine.py --test
-      - name: Seite pruefen
+        run: python3 check_termine.py --test
+      - name: Seite pruefen (Schleife)
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python check_termine.py
+          LAUFZEIT_MIN: "340"
+          INTERVALL_MIN: "5"
+        run: python3 check_termine.py --loop
