@@ -2,15 +2,23 @@ name: Termin-Waechter
 
 on:
   schedule:
-    # Jede Stunde ein Startversuch. Ein Lauf prueft selbst ca. 5,5 Stunden lang
-    # alle 5 Minuten. Daher reicht es, wenn GitHub nur ab und zu startet.
+    # Reserve: stuendlicher Startversuch, falls die Kette einmal abreisst.
     - cron: "17 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test-Nachricht senden?"
+        type: boolean
+        default: true
 
 # Immer nur ein Lauf gleichzeitig; der naechste wartet, bis der vorige fertig ist.
 concurrency:
   group: termin-waechter
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # damit sich der Waechter am Ende selbst neu starten kann
 
 jobs:
   check:
@@ -19,13 +27,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Test-Nachricht (nur bei manuellem Start)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.test
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python3 check_termine.py --test
       - name: Seite pruefen (Schleife)
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          LAUFZEIT_MIN: "340"
+          LAUFZEIT_MIN: "330"
           INTERVALL_MIN: "5"
         run: python3 check_termine.py --loop
+      - name: Naechsten Lauf starten (Kette)
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run termin-waechter.yml --repo "$GITHUB_REPOSITORY" --ref main -f test=false
